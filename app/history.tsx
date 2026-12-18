@@ -4,10 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { getWeeklySummary } from '../lib/database';
-import { formatDate } from '../lib/utils';
+import { formatDate, localISO } from '../lib/utils';
 
 const C = {
-  bg: '#F2F3F7', white: '#FFFFFF', primary: '#3B5BDB',
+  bg: '#F4F5FA', white: '#FFFFFF', primary: '#3B5BDB',
   green: '#2DC653', orange: '#FF6B35', blue: '#4DABF7',
   text: '#1A1A2E', muted: '#6B7280', border: '#F0F0F5',
 };
@@ -21,12 +21,12 @@ export default function HistoryScreen() {
     getWeeklySummary().then(setWeekly);
   }, []));
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = localISO();
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = localISO(d);
     const found = weekly.find(w => w.date === dateStr);
     const dayOfWeek = d.getDay();
     return {
@@ -44,7 +44,7 @@ export default function HistoryScreen() {
   const totalBurned = days.reduce((s, d) => s + d.burned, 0);
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
         <View style={s.titleRow}>
           <View>

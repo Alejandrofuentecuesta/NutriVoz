@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { FoodEntry, ExerciseEntry, updateFoodEntry, updateExerciseEntry } from '../lib/database';
 
-const C = { white: '#FFFFFF', bg: '#F2F3F7', primary: '#3B5BDB', text: '#1A1A2E', muted: '#6B7280', border: '#F0F0F5', red: '#EF4444' };
+const C = { white: '#FFFFFF', bg: '#F4F5FA', primary: '#3B5BDB', text: '#1A1A2E', muted: '#6B7280', border: '#F0F0F5', red: '#EF4444' };
 
 type EditTarget =
   | { kind: 'food'; entry: FoodEntry }

@@ -12,16 +12,13 @@ import { processVoiceEntry, processTextEntry, ParsedEntry } from '../lib/openai'
 import { insertFoodEntry, insertExerciseEntry } from '../lib/database';
 import { todayISO } from '../lib/utils';
 
-const C = {
-  bg: '#F2F3F7', white: '#FFFFFF', primary: '#3B5BDB',
-  text: '#1A1A2E', muted: '#6B7280', border: '#F0F0F5',
-};
+import { C, card } from '../lib/theme';
 
 const EXAMPLES = [
-  { icon: 'sunny-outline',     text: '"He desayunado dos tostadas con tomate y aceite, y un café con leche"' },
-  { icon: 'restaurant-outline',text: '"Hoy comí arroz con pollo y ensalada, y de cena salmón al horno con verduras"' },
-  { icon: 'nutrition-outline', text: '"Tortilla de 3 huevos con 100g de patata, cebolla y un chorrito de aceite"' },
-  { icon: 'walk-outline',      text: '"He corrido 30 minutos y luego hice 20 minutos de pesas"' },
+  { icon: 'sunny-outline',      text: 'He desayunado dos tostadas con tomate y aceite, y un café con leche' },
+  { icon: 'restaurant-outline', text: 'Hoy comí arroz con pollo y ensalada, y de cena salmón al horno con verduras' },
+  { icon: 'nutrition-outline',  text: 'Tortilla de 3 huevos con 100 g de patata, cebolla y un chorrito de aceite' },
+  { icon: 'walk-outline',       text: 'He corrido 30 minutos y luego hice 20 minutos de pesas' },
 ];
 
 export default function RegisterScreen() {
@@ -77,26 +74,19 @@ export default function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
-          <Text style={s.title}>Registro</Text>
-          <Text style={s.subtitle}>Habla o escribe todas tus comidas del día, recetas o ejercicio de golpe</Text>
+          <Text style={s.title}>Registrar</Text>
+          <Text style={s.subtitle}>Cuéntalo todo de golpe: comidas, recetas o ejercicio.</Text>
 
           {/* Voice card */}
-          <View style={s.card}>
-            <View style={s.cardHeader}>
-              <View style={[s.pill, { backgroundColor: '#EDE9FE' }]}>
-                <Ionicons name="mic" size={12} color="#8B5CF6" />
-                <Text style={[s.pillTxt, { color: '#8B5CF6' }]}>Por voz</Text>
-              </View>
-            </View>
-
+          <View style={[card, s.voiceCard]}>
             <View style={s.micArea}>
               <Text style={s.micHint}>
-                {state === 'idle' && 'Mantén pulsado el botón para hablar'}
-                {state === 'recording' && '🔴 Grabando... suelta para parar'}
+                {state === 'idle' && 'Mantén pulsado para hablar'}
+                {state === 'recording' && 'Grabando… suelta para terminar'}
                 {state === 'processing' && 'Procesando tu voz...'}
               </Text>
               <VoiceButton state={state} onPressIn={startRecording} onPressOut={handleStop} />
@@ -116,34 +106,9 @@ export default function RegisterScreen() {
             )}
           </View>
 
-          {/* Examples */}
-          <View style={s.card}>
-            <Text style={s.cardTitle}>💡 Puedes decir todo de golpe</Text>
-            {EXAMPLES.map((ex, i) => (
-              <View key={i} style={s.exRow}>
-                <View style={s.exIcon}>
-                  <Ionicons name={ex.icon as any} size={16} color={C.primary} />
-                </View>
-                <Text style={s.exTxt}>{ex.text}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* Divider */}
-          <View style={s.divider}>
-            <View style={s.divLine} />
-            <Text style={s.divTxt}>o escribe</Text>
-            <View style={s.divLine} />
-          </View>
-
           {/* Text input card */}
-          <View style={s.card}>
-            <View style={s.cardHeader}>
-              <View style={[s.pill, { backgroundColor: '#DBEAFE' }]}>
-                <Ionicons name="create-outline" size={12} color="#3B82F6" />
-                <Text style={[s.pillTxt, { color: '#3B82F6' }]}>Texto libre</Text>
-              </View>
-            </View>
+          <View style={card}>
+            <Text style={s.cardTitle}>O escríbelo</Text>
             <TextInput
               style={s.input}
               value={text}
@@ -168,7 +133,19 @@ export default function RegisterScreen() {
             </TouchableOpacity>
           </View>
 
-          <View style={{ height: 24 }} />
+          {/* Examples */}
+          <Text style={s.sectionLbl}>Ejemplos · toca uno para usarlo</Text>
+          {EXAMPLES.map((ex, i) => (
+            <TouchableOpacity key={i} style={s.exRow} onPress={() => setText(ex.text)} activeOpacity={0.7}>
+              <View style={s.exIcon}>
+                <Ionicons name={ex.icon as any} size={16} color={C.primary} />
+              </View>
+              <Text style={s.exTxt}>{ex.text}</Text>
+              <Ionicons name="arrow-up-outline" size={14} color={C.light} />
+            </TouchableOpacity>
+          ))}
+
+          <View style={{ height: 32 }} />
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -186,27 +163,22 @@ export default function RegisterScreen() {
 const s = StyleSheet.create({
   safe:          { flex: 1, backgroundColor: C.bg },
   scroll:        { flex: 1, paddingHorizontal: 16 },
-  title:         { fontSize: 32, fontWeight: '800', color: C.text, paddingTop: 16, marginBottom: 4 },
-  subtitle:      { fontSize: 13, color: C.muted, marginBottom: 20, lineHeight: 18 },
-  card:          { backgroundColor: C.white, borderRadius: 18, padding: 16, marginBottom: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  cardHeader:    { marginBottom: 14 },
-  cardTitle:     { fontSize: 14, fontWeight: '700', color: C.text, marginBottom: 12 },
-  pill:          { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  pillTxt:       { fontSize: 12, fontWeight: '600' },
-  micArea:       { alignItems: 'center', paddingVertical: 8, gap: 16 },
-  micHint:       { fontSize: 14, color: C.muted, textAlign: 'center' },
+  title:         { fontSize: 34, fontWeight: '800', color: C.text, paddingTop: 12, letterSpacing: -0.5 },
+  subtitle:      { fontSize: 14, color: C.muted, marginBottom: 18, marginTop: 2, lineHeight: 19 },
+  voiceCard:     { paddingVertical: 28 },
+  cardTitle:     { fontSize: 17, fontWeight: '800', color: C.text, marginBottom: 10 },
+  micArea:       { alignItems: 'center', gap: 16 },
+  micHint:       { fontSize: 15, color: C.muted, textAlign: 'center', fontWeight: '600' },
   processingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   processingTxt: { fontSize: 13, color: C.muted },
-  errorBox:      { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FEF2F2', borderRadius: 10, padding: 10, marginTop: 8 },
-  errorTxt:      { color: '#EF4444', fontSize: 13 },
-  exRow:         { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border },
-  exIcon:        { width: 32, height: 32, borderRadius: 10, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center' },
-  exTxt:         { fontSize: 12, color: C.muted, flex: 1, fontStyle: 'italic' },
-  divider:       { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 4, marginBottom: 12 },
-  divLine:       { flex: 1, height: 1, backgroundColor: C.border },
-  divTxt:        { fontSize: 13, color: C.muted },
-  input:         { color: C.text, fontSize: 14, minHeight: 80, textAlignVertical: 'top', marginBottom: 12, lineHeight: 20 },
-  btn:           { backgroundColor: C.primary, borderRadius: 12, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  errorBox:      { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.redSoft, borderRadius: 10, padding: 10, marginTop: 16 },
+  errorTxt:      { color: C.red, fontSize: 13, flex: 1 },
+  sectionLbl:    { fontSize: 12, fontWeight: '700', color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6, marginBottom: 8, marginLeft: 4 },
+  exRow:         { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 14, padding: 12, marginBottom: 8 },
+  exIcon:        { width: 32, height: 32, borderRadius: 10, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  exTxt:         { fontSize: 13, color: C.text, flex: 1, lineHeight: 18 },
+  input:         { backgroundColor: C.bg, borderRadius: 14, padding: 14, color: C.text, fontSize: 15, minHeight: 96, textAlignVertical: 'top', marginBottom: 12, lineHeight: 21 },
+  btn:           { backgroundColor: C.primary, borderRadius: 14, padding: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   btnOff:        { opacity: 0.4 },
   btnTxt:        { color: '#fff', fontWeight: '700', fontSize: 15 },
 });

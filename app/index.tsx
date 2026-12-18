@@ -1,333 +1,303 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import React, { useState, useCallback, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle } from 'react-native-svg';
 import {
   getFoodEntriesByDate, getExerciseEntriesByDate, getDailyGoals,
-  deleteFoodEntry, deleteExerciseEntry, getStreak,
-  getTodayWeight,
-  FoodEntry, ExerciseEntry, DailyGoals
+  deleteFoodEntry, deleteExerciseEntry, getStreak, getTodayWeight,
+  FoodEntry, ExerciseEntry, DailyGoals,
 } from '../lib/database';
 import { todayISO } from '../lib/utils';
 import { EditEntryModal } from '../components/EditEntryModal';
 import { getSuggestion } from '../lib/openai';
+import { C, card, MEAL_CFG, MEAL_ORDER, EX_CFG, longDate } from '../lib/theme';
+import { onRemoteData, onSyncStatus, syncNow, SyncStatus } from '../lib/githubSync';
 
-const C = {
-  bg: '#F2F3F7',
-  white: '#FFFFFF',
-  primary: '#3B5BDB',
-  green: '#2DC653',
-  orange: '#FF6B35',
-  blue: '#4DABF7',
-  text: '#1A1A2E',
-  muted: '#6B7280',
-  light: '#9CA3AF',
-  border: '#F0F0F5',
-};
+// ─── Anillo de calorías ─────────────────────────────────────────────────────
 
-const MEAL_CFG: Record<string, { icon: string; color: string; bg: string }> = {
-  desayuno:  { icon: 'sunny',      color: '#F59E0B', bg: '#FEF3C7' },
-  almuerzo:  { icon: 'cafe',       color: '#8B5CF6', bg: '#EDE9FE' },
-  comida:    { icon: 'restaurant', color: '#10B981', bg: '#D1FAE5' },
-  merienda:  { icon: 'leaf',       color: '#3B82F6', bg: '#DBEAFE' },
-  cena:      { icon: 'moon',       color: '#6366F1', bg: '#E0E7FF' },
-  snack:     { icon: 'nutrition',  color: '#EC4899', bg: '#FCE7F3' },
-};
+const RING = 150;
+const STROKE = 14;
+const RAD = (RING - STROKE) / 2;
+const CIRC = 2 * Math.PI * RAD;
 
-const EX_CFG: Record<string, { icon: string; color: string; bg: string }> = {
-  cardio:       { icon: 'walk',    color: '#10B981', bg: '#D1FAE5' },
-  fuerza:       { icon: 'barbell', color: '#8B5CF6', bg: '#EDE9FE' },
-  flexibilidad: { icon: 'body',    color: '#F59E0B', bg: '#FEF3C7' },
-  deporte:      { icon: 'football',color: '#3B82F6', bg: '#DBEAFE' },
-  otro:         { icon: 'fitness', color: '#EC4899', bg: '#FCE7F3' },
-};
-
-const RING_SIZE = 72;
-const STROKE = 7;
-const RADIUS = (RING_SIZE - STROKE) / 2;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-
-function MacroRing({ val, goal, color, label }: { val: number; goal: number; color: string; label: string }) {
-  const pct = Math.min(val / Math.max(goal, 1), 1);
-  const dash = pct * CIRCUMFERENCE;
-  const gap = CIRCUMFERENCE - dash;
+function CalorieRing({ eaten, goal }: { eaten: number; goal: number }) {
+  const over = eaten > goal;
+  const pct = Math.min(eaten / Math.max(goal, 1), 1);
+  const left = Math.round(goal - eaten);
   return (
-    <View style={s.macroItem}>
-      <View style={{ width: RING_SIZE, height: RING_SIZE, alignItems: 'center', justifyContent: 'center' }}>
-        <Svg width={RING_SIZE} height={RING_SIZE} style={{ position: 'absolute' }}>
-          {/* Track */}
-          <Circle
-            cx={RING_SIZE / 2}
-            cy={RING_SIZE / 2}
-            r={RADIUS}
-            stroke={C.border}
-            strokeWidth={STROKE}
-            fill="none"
-          />
-          {/* Progress — starts at top (−90°) */}
-          <Circle
-            cx={RING_SIZE / 2}
-            cy={RING_SIZE / 2}
-            r={RADIUS}
-            stroke={color}
-            strokeWidth={STROKE}
-            fill="none"
-            strokeDasharray={`${dash} ${gap}`}
-            strokeLinecap="round"
-            rotation="-90"
-            origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
-          />
-        </Svg>
-        <View style={s.ringInner}>
-          <Text style={[s.ringVal, { color }]}>{Math.round(val)}g</Text>
-          <Text style={s.ringPct}>{Math.round(pct * 100)}%</Text>
-        </View>
-      </View>
-      <Text style={s.macroLbl}>{label}</Text>
-      <Text style={s.macroGoal}>Obj: {goal}g</Text>
+    <View style={{ width: RING, height: RING, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={RING} height={RING} style={StyleSheet.absoluteFill}>
+        <Circle cx={RING / 2} cy={RING / 2} r={RAD} stroke={C.border} strokeWidth={STROKE} fill="none" />
+        <Circle
+          cx={RING / 2} cy={RING / 2} r={RAD}
+          stroke={over ? C.orange : C.primary} strokeWidth={STROKE} fill="none"
+          strokeDasharray={`${pct * CIRC} ${CIRC}`} strokeLinecap="round"
+          rotation="-90" origin={`${RING / 2}, ${RING / 2}`}
+        />
+      </Svg>
+      <Text style={[s.ringNum, over && { color: C.orange }]}>{Math.abs(left).toLocaleString('es')}</Text>
+      <Text style={s.ringLbl}>{over ? 'kcal de más' : 'kcal restantes'}</Text>
     </View>
   );
 }
 
-type EditTarget =
-  | { kind: 'food'; entry: FoodEntry }
-  | { kind: 'exercise'; entry: ExerciseEntry };
+function MacroBar({ label, val, goal, color }: { label: string; val: number; goal: number; color: string }) {
+  const pct = Math.min(val / Math.max(goal, 1), 1);
+  return (
+    <View style={s.macroRow}>
+      <View style={s.rowBetween}>
+        <Text style={s.macroLbl}>{label}</Text>
+        <Text style={s.macroVal}>
+          <Text style={{ color: C.text, fontWeight: '700' }}>{Math.round(val)}</Text> / {goal} g
+        </Text>
+      </View>
+      <View style={s.barTrack}>
+        <View style={[s.barFill, { width: `${pct * 100}%`, backgroundColor: color }]} />
+      </View>
+    </View>
+  );
+}
+
+function SyncBadge({ st }: { st: SyncStatus }) {
+  if (st.state === 'off') return null;
+  const cfg = {
+    syncing: { icon: 'sync', color: C.primary, txt: 'Sincronizando' },
+    error:   { icon: 'cloud-offline-outline', color: C.red, txt: 'Error' },
+    idle:    st.pending > 0
+      ? { icon: 'cloud-upload-outline', color: C.orange, txt: 'Pendiente' }
+      : { icon: 'cloud-done-outline', color: C.green, txt: 'GitHub' },
+  }[st.state];
+  return (
+    <TouchableOpacity style={s.pill} onPress={() => (st.state === 'error' ? router.push('/settings') : syncNow())}>
+      <Ionicons name={cfg.icon as any} size={14} color={cfg.color} />
+      <Text style={[s.pillTxt, { color: cfg.color }]}>{cfg.txt}</Text>
+    </TouchableOpacity>
+  );
+}
+
+type EditTarget = { kind: 'food'; entry: FoodEntry } | { kind: 'exercise'; entry: ExerciseEntry };
 
 export default function HomeScreen() {
   const [foods, setFoods] = useState<FoodEntry[]>([]);
   const [exercises, setExercises] = useState<ExerciseEntry[]>([]);
   const [goals, setGoals] = useState<DailyGoals>({ calories: 2000, protein: 150, carbs: 200, fat: 65 });
   const [streak, setStreak] = useState(0);
+  const [weight, setWeight] = useState<number | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
-  const [todayWeight, setTodayWeight] = useState<number | null>(null);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [loadingSuggestion, setLoadingSuggestion] = useState(false);
+  const [sync, setSync] = useState<SyncStatus>({ state: 'off', lastSync: null, error: null, pending: 0 });
+  const [refreshing, setRefreshing] = useState(false);
   const today = todayISO();
 
   const load = useCallback(async () => {
     const [f, e, g, str, tw] = await Promise.all([
-      getFoodEntriesByDate(today),
-      getExerciseEntriesByDate(today),
-      getDailyGoals(),
-      getStreak(),
-      getTodayWeight(today),
+      getFoodEntriesByDate(today), getExerciseEntriesByDate(today),
+      getDailyGoals(), getStreak(), getTodayWeight(today),
     ]);
     setFoods(f); setExercises(e); setGoals(g); setStreak(str);
-    setTodayWeight(tw?.weight_kg ?? null);
-    setSuggestion(null);
+    setWeight(tw?.weight_kg ?? null);
   }, [today]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  useEffect(() => onRemoteData(load), [load]);
+  useEffect(() => onSyncStatus(setSync), []);
 
-  const totalCal  = foods.reduce((s, f) => s + f.calories, 0);
-  const totalProt = foods.reduce((s, f) => s + f.protein, 0);
-  const totalCarb = foods.reduce((s, f) => s + f.carbs, 0);
-  const totalFat  = foods.reduce((s, f) => s + f.fat, 0);
-  const burned    = exercises.reduce((s, e) => s + (e.calories_burned ?? 0), 0);
-  const remaining = Math.max(goals.calories - totalCal + burned, 0);
-  const calPct    = Math.min(totalCal / goals.calories, 1);
-  const burnPct   = Math.min(burned / goals.calories, 1);
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await syncNow(); await load(); } finally { setRefreshing(false); }
+  };
+
+  const sum = (k: 'calories' | 'protein' | 'carbs' | 'fat') => foods.reduce((acc, f) => acc + f[k], 0);
+  const eaten = sum('calories');
+  const burned = exercises.reduce((acc, e) => acc + (e.calories_burned ?? 0), 0);
+  const budget = goals.calories + burned;
 
   const fetchSuggestion = async () => {
     setLoadingSuggestion(true);
     try {
-      const text = await getSuggestion({
-        consumed: { calories: totalCal, protein: totalProt, carbs: totalCarb, fat: totalFat },
-        goals,
-        burned,
-      });
-      setSuggestion(text);
+      setSuggestion(await getSuggestion({
+        consumed: { calories: eaten, protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') },
+        goals, burned,
+      }));
     } catch (e: any) {
       Alert.alert('Error', e.message ?? 'No se pudo obtener sugerencia.');
     } finally { setLoadingSuggestion(false); }
   };
 
-  const del = (type: 'food' | 'exercise', id: number) =>
-    Alert.alert('Eliminar', '¿Eliminar esta entrada?', [
+  const del = (type: 'food' | 'exercise', id: number, name: string) =>
+    Alert.alert('Eliminar', `¿Eliminar "${name}"?`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Borrar', style: 'destructive', onPress: async () => {
+      { text: 'Eliminar', style: 'destructive', onPress: async () => {
         type === 'food' ? await deleteFoodEntry(id) : await deleteExerciseEntry(id);
         load();
-      }},
+      } },
     ]);
 
-  return (
-    <SafeAreaView style={s.safe}>
-      <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
+  const meals = MEAL_ORDER
+    .map(type => ({ type, items: foods.filter(f => f.meal_type === type) }))
+    .concat([{ type: 'otros', items: foods.filter(f => !MEAL_ORDER.includes(f.meal_type)) }])
+    .filter(g => g.items.length > 0);
 
-        {/* Header */}
+  return (
+    <SafeAreaView style={s.safe} edges={['top']}>
+      <ScrollView
+        style={s.scroll}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.primary} />}
+      >
+        {/* Cabecera */}
         <View style={s.header}>
-          <View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.date}>{longDate()}</Text>
             <Text style={s.title}>Hoy</Text>
-            <Text style={s.subtitle}>Seguimiento por voz</Text>
           </View>
           <View style={s.headerRight}>
-            <TouchableOpacity style={s.weightPill} onPress={() => router.push('/weight')}>
-              <Ionicons name="scale-outline" size={14} color={C.primary} />
-              <Text style={s.weightPillTxt}>
-                {todayWeight !== null ? `${todayWeight} kg` : 'Peso'}
-              </Text>
-            </TouchableOpacity>
-            <View style={s.streak}>
-              <Text style={{ fontSize: 18 }}>🔥</Text>
-              <Text style={s.streakNum}>{streak}</Text>
-              <Text style={s.streakLbl}>Racha</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Voice CTA */}
-        <TouchableOpacity style={s.cta} onPress={() => router.push('/register')} activeOpacity={0.88}>
-          <View style={s.ctaIcon}><Ionicons name="mic" size={24} color="#fff" /></View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.ctaTitle}>Añadir por voz</Text>
-            <Text style={s.ctaSub}>Di lo que has comido o el ejercicio que has hecho</Text>
-          </View>
-        </TouchableOpacity>
-
-        {/* Calorie card */}
-        <View style={s.card}>
-          <View style={s.calRow}>
-            {[
-              { label: 'Consumidas', val: totalCal, color: C.green, icon: 'restaurant', iconBg: '#D1FAE5', iconColor: '#10B981' },
-              { label: 'Quemadas',   val: burned,   color: C.orange, icon: 'flame',     iconBg: '#FFEDD5', iconColor: C.orange },
-              { label: 'Restantes',  val: remaining, color: C.blue,  icon: 'speedometer',iconBg: '#DBEAFE', iconColor: C.blue },
-            ].map((item, i) => (
-              <React.Fragment key={item.label}>
-                {i > 0 && <View style={s.calDiv} />}
-                <View style={s.calItem}>
-                  <View style={[s.calIconBox, { backgroundColor: item.iconBg }]}>
-                    <Ionicons name={item.icon as any} size={16} color={item.iconColor} />
-                  </View>
-                  <Text style={s.calLabel}>{item.label}</Text>
-                  <Text style={[s.calNum, { color: item.color }]}>
-                    {Math.round(item.val).toLocaleString('es')}
-                  </Text>
-                  <Text style={s.calUnit}>kcal</Text>
-                </View>
-              </React.Fragment>
-            ))}
-          </View>
-          <View style={s.progTrack}>
-            <View style={[s.progFill, { flex: calPct, backgroundColor: C.green }]} />
-            <View style={[s.progFill, { flex: burnPct, backgroundColor: C.orange }]} />
-            <View style={{ flex: Math.max(1 - calPct - burnPct, 0) }} />
-          </View>
-          <View style={s.progFooter}>
-            <Text style={s.progLbl}>Objetivo diario: {goals.calories.toLocaleString('es')} kcal</Text>
-            <TouchableOpacity onPress={() => router.push('/settings')}>
-              <Ionicons name="pencil-outline" size={14} color={C.muted} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Macros */}
-        <View style={s.card}>
-          <View style={s.rowBetween}>
-            <Text style={s.cardTitle}>Macronutrientes</Text>
-            <TouchableOpacity style={s.linkRow} onPress={() => router.push('/history')}>
-              <Text style={s.linkTxt}>Más detalles</Text>
-              <Ionicons name="chevron-forward" size={13} color={C.primary} />
-            </TouchableOpacity>
-          </View>
-          <View style={s.macroGrid}>
-            <MacroRing val={totalProt} goal={goals.protein} color={C.green}  label="Proteínas" />
-            <MacroRing val={totalCarb} goal={goals.carbs}   color={C.blue}   label="Carbohidratos" />
-            <MacroRing val={totalFat}  goal={goals.fat}     color={C.orange} label="Grasas" />
-          </View>
-        </View>
-
-        {/* AI Suggestion */}
-        <View style={s.card}>
-          <View style={s.rowBetween}>
-            <Text style={s.cardTitle}>Sugerencia IA</Text>
-            <TouchableOpacity
-              style={s.suggestBtn}
-              onPress={fetchSuggestion}
-              disabled={loadingSuggestion}
-            >
-              {loadingSuggestion
-                ? <ActivityIndicator size="small" color={C.primary} />
-                : <><Ionicons name="sparkles-outline" size={14} color={C.primary} /><Text style={s.suggestBtnTxt}>Sugerir</Text></>
-              }
-            </TouchableOpacity>
-          </View>
-          {suggestion
-            ? <Text style={s.suggestionTxt}>{suggestion}</Text>
-            : <Text style={s.suggestionHint}>Pulsa "Sugerir" para que la IA te recomiende qué comer para completar tus macros de hoy.</Text>
-          }
-        </View>
-
-        {/* Foods + Exercise */}
-        <View style={s.splitRow}>
-          <View style={[s.card, { flex: 1, marginRight: 5 }]}>
-            <Text style={s.cardTitle}>Comidas de hoy</Text>
-            <Text style={s.entryHint}>Toca para editar · Mantén para borrar</Text>
-            {foods.length === 0 && <Text style={s.empty}>Sin registros</Text>}
-            {foods.map(f => {
-              const cfg = MEAL_CFG[f.meal_type] ?? MEAL_CFG.snack;
-              return (
-                <TouchableOpacity
-                  key={f.id}
-                  style={s.entryRow}
-                  onPress={() => setEditTarget({ kind: 'food', entry: f })}
-                  onLongPress={() => del('food', f.id!)}
-                >
-                  <View style={[s.entryIcon, { backgroundColor: cfg.bg }]}>
-                    <Ionicons name={cfg.icon as any} size={14} color={cfg.color} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.entryName}>{f.meal_type.charAt(0).toUpperCase() + f.meal_type.slice(1)}</Text>
-                    <Text style={s.entryDesc} numberOfLines={1}>{f.description}</Text>
-                  </View>
-                  <Text style={s.entryKcal}>{Math.round(f.calories)}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <View style={[s.card, { flex: 1, marginLeft: 5 }]}>
-            <View style={s.rowBetween}>
-              <Text style={s.cardTitle}>Ejercicio</Text>
-              <TouchableOpacity style={s.linkRow} onPress={() => router.push('/history')}>
-                <Text style={s.linkTxt}>Ver todas</Text>
-                <Ionicons name="chevron-forward" size={13} color={C.primary} />
-              </TouchableOpacity>
-            </View>
-            <Text style={s.entryHint}>Toca para editar · Mantén para borrar</Text>
-            {exercises.length === 0 && <Text style={s.empty}>Sin registros</Text>}
-            {exercises.map(e => {
-              const cfg = EX_CFG[e.exercise_type ?? 'otro'] ?? EX_CFG.otro;
-              return (
-                <TouchableOpacity
-                  key={e.id}
-                  style={s.entryRow}
-                  onPress={() => setEditTarget({ kind: 'exercise', entry: e })}
-                  onLongPress={() => del('exercise', e.id!)}
-                >
-                  <View style={[s.entryIcon, { backgroundColor: cfg.bg }]}>
-                    <Ionicons name={cfg.icon as any} size={14} color={cfg.color} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.entryName}>{e.description}</Text>
-                    <Text style={s.entryDesc}>{e.duration_minutes} min</Text>
-                  </View>
-                  <Text style={[s.entryKcal, { color: C.orange }]}>-{Math.round(e.calories_burned ?? 0)}</Text>
-                </TouchableOpacity>
-              );
-            })}
-            {burned > 0 && (
-              <View style={s.burnTotal}>
-                <Text style={s.burnLbl}>Total quemadas</Text>
-                <Text style={s.burnVal}>{Math.round(burned)} kcal 🔥</Text>
+            <SyncBadge st={sync} />
+            {streak > 0 && (
+              <View style={s.pill}>
+                <Text style={{ fontSize: 13 }}>🔥</Text>
+                <Text style={[s.pillTxt, { color: C.text }]}>{streak}</Text>
               </View>
             )}
           </View>
         </View>
 
-        <View style={{ height: 24 }} />
+        {/* Calorías */}
+        <View style={[card, s.hero]}>
+          <CalorieRing eaten={eaten} goal={budget} />
+          <View style={s.heroStats}>
+            {[
+              { icon: 'flag-outline', color: C.muted, lbl: 'Objetivo', val: goals.calories },
+              { icon: 'restaurant-outline', color: C.primary, lbl: 'Comido', val: eaten },
+              { icon: 'flame-outline', color: C.orange, lbl: 'Ejercicio', val: burned },
+            ].map(x => (
+              <View key={x.lbl} style={s.statRow}>
+                <Ionicons name={x.icon as any} size={18} color={x.color} />
+                <View>
+                  <Text style={s.statLbl}>{x.lbl}</Text>
+                  <Text style={s.statVal}>{Math.round(x.val).toLocaleString('es')} <Text style={s.statUnit}>kcal</Text></Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* Macros */}
+        <View style={card}>
+          <Text style={s.cardTitle}>Macros</Text>
+          <MacroBar label="Proteínas" val={sum('protein')} goal={goals.protein} color={C.protein} />
+          <MacroBar label="Carbohidratos" val={sum('carbs')} goal={goals.carbs} color={C.carbs} />
+          <MacroBar label="Grasas" val={sum('fat')} goal={goals.fat} color={C.fat} />
+        </View>
+
+        {/* Accesos rápidos */}
+        <View style={s.quickRow}>
+          <TouchableOpacity style={[card, s.quick]} onPress={() => router.push('/weight')} activeOpacity={0.8}>
+            <View style={[s.quickIcon, { backgroundColor: C.primarySoft }]}>
+              <Ionicons name="scale-outline" size={18} color={C.primary} />
+            </View>
+            <Text style={s.quickLbl}>Peso de hoy</Text>
+            <Text style={s.quickVal}>{weight !== null ? `${weight} kg` : 'Añadir'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[card, s.quick]} onPress={fetchSuggestion} disabled={loadingSuggestion} activeOpacity={0.8}>
+            <View style={[s.quickIcon, { backgroundColor: '#F3EEFF' }]}>
+              {loadingSuggestion
+                ? <ActivityIndicator size="small" color={C.protein} />
+                : <Ionicons name="sparkles-outline" size={18} color={C.protein} />}
+            </View>
+            <Text style={s.quickLbl}>¿Qué como?</Text>
+            <Text style={s.quickVal}>Sugerencia IA</Text>
+          </TouchableOpacity>
+        </View>
+
+        {suggestion && (
+          <View style={[card, s.suggestion]}>
+            <Ionicons name="sparkles" size={16} color={C.protein} />
+            <Text style={s.suggestionTxt}>{suggestion}</Text>
+            <TouchableOpacity onPress={() => setSuggestion(null)} hitSlop={10}>
+              <Ionicons name="close" size={16} color={C.light} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Comidas */}
+        <View style={card}>
+          <View style={s.rowBetween}>
+            <Text style={s.cardTitle}>Comidas</Text>
+            {foods.length > 0 && <Text style={s.hint}>Toca para editar · mantén para borrar</Text>}
+          </View>
+          {foods.length === 0 && (
+            <TouchableOpacity style={s.empty} onPress={() => router.push('/register')}>
+              <Ionicons name="mic-outline" size={20} color={C.primary} />
+              <Text style={s.emptyTxt}>Aún no has registrado nada. Pulsa el micro y cuéntame qué has comido.</Text>
+            </TouchableOpacity>
+          )}
+          {meals.map(group => {
+            const cfg = MEAL_CFG[group.type] ?? MEAL_CFG.snack;
+            const kcal = group.items.reduce((a, f) => a + f.calories, 0);
+            return (
+              <View key={group.type} style={s.mealGroup}>
+                <View style={s.mealHead}>
+                  <View style={[s.entryIcon, { backgroundColor: cfg.bg }]}>
+                    <Ionicons name={cfg.icon as any} size={15} color={cfg.color} />
+                  </View>
+                  <Text style={s.mealName}>{group.type === 'otros' ? 'Otros' : cfg.label}</Text>
+                  <Text style={s.mealKcal}>{Math.round(kcal)} kcal</Text>
+                </View>
+                {group.items.map(f => (
+                  <TouchableOpacity
+                    key={f.id}
+                    style={s.entryRow}
+                    onPress={() => setEditTarget({ kind: 'food', entry: f })}
+                    onLongPress={() => del('food', f.id!, f.description)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.entryName} numberOfLines={2}>{f.description}</Text>
+                      <Text style={s.entryMacros}>
+                        P {Math.round(f.protein)} · C {Math.round(f.carbs)} · G {Math.round(f.fat)}
+                      </Text>
+                    </View>
+                    <Text style={s.entryKcal}>{Math.round(f.calories)}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            );
+          })}
+        </View>
+
+        {/* Ejercicio */}
+        <View style={card}>
+          <View style={s.rowBetween}>
+            <Text style={s.cardTitle}>Ejercicio</Text>
+            {burned > 0 && <Text style={[s.mealKcal, { color: C.orange }]}>−{Math.round(burned)} kcal</Text>}
+          </View>
+          {exercises.length === 0 && <Text style={s.emptyLine}>Sin ejercicio registrado hoy.</Text>}
+          {exercises.map(e => {
+            const cfg = EX_CFG[e.exercise_type ?? 'otro'] ?? EX_CFG.otro;
+            return (
+              <TouchableOpacity
+                key={e.id}
+                style={[s.entryRow, { paddingLeft: 0 }]}
+                onPress={() => setEditTarget({ kind: 'exercise', entry: e })}
+                onLongPress={() => del('exercise', e.id!, e.description)}
+              >
+                <View style={[s.entryIcon, { backgroundColor: cfg.bg }]}>
+                  <Ionicons name={cfg.icon as any} size={15} color={cfg.color} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.entryName}>{e.description}</Text>
+                  {!!e.duration_minutes && <Text style={s.entryMacros}>{e.duration_minutes} min</Text>}
+                </View>
+                <Text style={[s.entryKcal, { color: C.orange }]}>−{Math.round(e.calories_burned ?? 0)}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={{ height: 40 }} />
       </ScrollView>
 
       <EditEntryModal
@@ -341,57 +311,53 @@ export default function HomeScreen() {
 }
 
 const s = StyleSheet.create({
-  safe:           { flex: 1, backgroundColor: C.bg },
-  scroll:         { flex: 1, paddingHorizontal: 16 },
-  header:         { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingTop: 16, paddingBottom: 16 },
-  headerRight:    { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title:          { fontSize: 32, fontWeight: '800', color: C.text },
-  subtitle:       { fontSize: 13, color: C.muted, marginTop: 2 },
-  weightPill:     { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.white, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 7, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
-  weightPillTxt:  { fontSize: 12, fontWeight: '700', color: C.primary },
-  streak:         { alignItems: 'center', backgroundColor: C.white, borderRadius: 50, paddingHorizontal: 12, paddingVertical: 8, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
-  streakNum:      { fontSize: 18, fontWeight: '800', color: C.text },
-  streakLbl:      { fontSize: 10, color: C.muted },
-  suggestBtn:     { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF2FF', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 },
-  suggestBtnTxt:  { fontSize: 12, color: C.primary, fontWeight: '600' },
-  suggestionTxt:  { fontSize: 13, color: C.text, lineHeight: 19 },
-  suggestionHint: { fontSize: 12, color: C.light, lineHeight: 17 },
-  cta:        { backgroundColor: C.primary, borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  ctaIcon:    { width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
-  ctaTitle:   { color: '#fff', fontSize: 17, fontWeight: '700' },
-  ctaSub:     { color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 2, lineHeight: 16 },
-  card:       { backgroundColor: C.white, borderRadius: 18, padding: 16, marginBottom: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  calRow:     { flexDirection: 'row', marginBottom: 14 },
-  calItem:    { flex: 1, alignItems: 'center', gap: 2 },
-  calIconBox: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  calLabel:   { fontSize: 10, color: C.muted },
-  calNum:     { fontSize: 22, fontWeight: '800' },
-  calUnit:    { fontSize: 10, color: C.muted },
-  calDiv:     { width: 1, backgroundColor: C.border, marginVertical: 6 },
-  progTrack:  { height: 8, backgroundColor: C.border, borderRadius: 4, flexDirection: 'row', overflow: 'hidden', marginBottom: 8 },
-  progFill:   { borderRadius: 4 },
-  progFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  progLbl:    { fontSize: 12, color: C.muted },
-  cardTitle:  { fontSize: 15, fontWeight: '700', color: C.text, marginBottom: 4 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  linkRow:    { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  linkTxt:    { fontSize: 12, color: C.primary },
-  macroGrid:  { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 8 },
-  macroItem:  { alignItems: 'center', gap: 4 },
-  ringInner:  { alignItems: 'center' },
-  ringVal:    { fontSize: 13, fontWeight: '800' },
-  ringPct:    { fontSize: 10, color: C.muted },
-  macroLbl:   { fontSize: 11, fontWeight: '600', color: C.text },
-  macroGoal:  { fontSize: 10, color: C.muted },
-  splitRow:   { flexDirection: 'row' },
-  entryHint:  { fontSize: 9, color: C.light, marginBottom: 6 },
-  entryRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border },
-  entryIcon:  { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  entryName:  { fontSize: 11, fontWeight: '600', color: C.text },
-  entryDesc:  { fontSize: 10, color: C.muted, marginTop: 1 },
-  entryKcal:  { fontSize: 11, fontWeight: '700', color: C.primary },
-  empty:      { fontSize: 12, color: C.light, textAlign: 'center', paddingVertical: 10 },
-  burnTotal:  { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: C.border },
-  burnLbl:    { fontSize: 10, color: C.muted },
-  burnVal:    { fontSize: 13, fontWeight: '700', color: C.text },
+  safe:        { flex: 1, backgroundColor: C.bg },
+  scroll:      { flex: 1, paddingHorizontal: 16 },
+  header:      { flexDirection: 'row', alignItems: 'flex-end', paddingTop: 12, paddingBottom: 16 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 6 },
+  date:        { fontSize: 13, color: C.muted, fontWeight: '600', textTransform: 'capitalize' },
+  title:       { fontSize: 34, fontWeight: '800', color: C.text, letterSpacing: -0.5 },
+  pill:        { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.card, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6 },
+  pillTxt:     { fontSize: 12, fontWeight: '700' },
+
+  hero:        { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  ringNum:     { fontSize: 30, fontWeight: '800', color: C.text, letterSpacing: -0.5 },
+  ringLbl:     { fontSize: 12, color: C.muted, marginTop: -2 },
+  heroStats:   { flex: 1, gap: 14 },
+  statRow:     { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  statLbl:     { fontSize: 12, color: C.muted },
+  statVal:     { fontSize: 17, fontWeight: '800', color: C.text },
+  statUnit:    { fontSize: 12, fontWeight: '500', color: C.muted },
+
+  cardTitle:   { fontSize: 17, fontWeight: '800', color: C.text, marginBottom: 10 },
+  rowBetween:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  hint:        { fontSize: 11, color: C.light, marginBottom: 10 },
+
+  macroRow:    { marginBottom: 12 },
+  macroLbl:    { fontSize: 14, fontWeight: '600', color: C.text },
+  macroVal:    { fontSize: 13, color: C.muted },
+  barTrack:    { height: 8, borderRadius: 4, backgroundColor: C.border, marginTop: 6, overflow: 'hidden' },
+  barFill:     { height: 8, borderRadius: 4 },
+
+  quickRow:    { flexDirection: 'row', gap: 12 },
+  quick:       { flex: 1, padding: 16 },
+  quickIcon:   { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  quickLbl:    { fontSize: 12, color: C.muted },
+  quickVal:    { fontSize: 16, fontWeight: '800', color: C.text, marginTop: 2 },
+  suggestion:  { flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: '#F8F5FF' },
+  suggestionTxt: { flex: 1, fontSize: 14, color: C.text, lineHeight: 20 },
+
+  empty:       { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: C.primarySoft, borderRadius: 14, padding: 14 },
+  emptyTxt:    { flex: 1, fontSize: 13, color: C.primaryDark, lineHeight: 18 },
+  emptyLine:   { fontSize: 13, color: C.light, paddingVertical: 4 },
+
+  mealGroup:   { marginBottom: 6 },
+  mealHead:    { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  mealName:    { flex: 1, fontSize: 15, fontWeight: '700', color: C.text },
+  mealKcal:    { fontSize: 13, fontWeight: '700', color: C.muted },
+  entryRow:    { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingLeft: 42, borderBottomWidth: 1, borderBottomColor: C.border },
+  entryIcon:   { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  entryName:   { fontSize: 14, color: C.text, lineHeight: 19 },
+  entryMacros: { fontSize: 12, color: C.light, marginTop: 2 },
+  entryKcal:   { fontSize: 15, fontWeight: '800', color: C.primary },
 });

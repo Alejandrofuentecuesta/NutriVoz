@@ -13,7 +13,7 @@ import { insertWeightEntry, updateWeightPhoto, clearWeightPhoto, getWeightEntrie
 import { todayISO, formatDate } from '../lib/utils';
 
 const C = {
-  bg: '#F2F3F7', white: '#FFFFFF', primary: '#3B5BDB',
+  bg: '#F4F5FA', white: '#FFFFFF', primary: '#3B5BDB',
   text: '#1A1A2E', muted: '#6B7280', border: '#F0F0F5',
   green: '#2DC653', light: '#9CA3AF',
 };
@@ -188,7 +188,7 @@ export default function WeightScreen() {
   const todayEntry = entries.find(e => e.date === today);
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       {/* Fullscreen photo viewer */}
       <Modal visible={fullPhoto !== null} transparent animationType="fade" onRequestClose={() => setFullPhoto(null)}>
         <TouchableOpacity style={s.fullBg} activeOpacity={1} onPress={() => setFullPhoto(null)}>
@@ -200,11 +200,7 @@ export default function WeightScreen() {
       <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
 
         <View style={s.header}>
-          <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-            <Ionicons name="chevron-back" size={22} color={C.primary} />
-          </TouchableOpacity>
-          <Text style={s.title}>Peso corporal</Text>
-          <View style={{ width: 36 }} />
+          <Text style={s.title}>Peso</Text>
         </View>
 
         {/* Register today */}
@@ -328,7 +324,7 @@ const s = StyleSheet.create({
   scroll:        { flex: 1, paddingHorizontal: 16 },
   header:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 16, paddingBottom: 16 },
   backBtn:       { width: 36, height: 36, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 1 } },
-  title:         { fontSize: 22, fontWeight: '800', color: C.text },
+  title:         { fontSize: 32, fontWeight: '800', color: C.text },
   card:          { backgroundColor: C.white, borderRadius: 18, padding: 16, marginBottom: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   cardHeader:    { marginBottom: 12 },
   cardTitle:     { fontSize: 15, fontWeight: '700', color: C.text, marginBottom: 12 },

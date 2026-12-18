@@ -14,7 +14,7 @@ import { todayISO, formatDate } from '../lib/utils';
 import { EditEntryModal } from '../components/EditEntryModal';
 
 const C = {
-  bg: '#F2F3F7', white: '#FFFFFF', primary: '#3B5BDB',
+  bg: '#F4F5FA', white: '#FFFFFF', primary: '#3B5BDB',
   green: '#2DC653', orange: '#FF6B35', text: '#1A1A2E',
   muted: '#6B7280', border: '#F0F0F5', light: '#9CA3AF',
 };
@@ -121,7 +121,7 @@ export default function CalendarScreen() {
   const canGoNext = !(year === now.getFullYear() && month === now.getMonth());
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
 
         {/* Header */}

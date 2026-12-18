@@ -12,9 +12,10 @@ import { GPT_MODEL_GROUPS, GptModelId, DEFAULT_MODEL } from '../lib/openai';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
+import { SyncCard } from '../components/SyncCard';
 
 const C = {
-  bg: '#F2F3F7', white: '#FFFFFF', primary: '#3B5BDB',
+  bg: '#F4F5FA', white: '#FFFFFF', primary: '#3B5BDB',
   green: '#2DC653', text: '#1A1A2E', muted: '#6B7280', border: '#F0F0F5',
   orange: '#FF6B35',
 };
@@ -120,11 +121,13 @@ export default function SettingsScreen() {
   ];
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
           <Text style={s.title}>Ajustes</Text>
+
+          <SyncCard />
 
           {/* API Key */}
           <View style={s.card}>
@@ -232,7 +235,7 @@ export default function SettingsScreen() {
             <View style={s.warningBox}>
               <Ionicons name="warning-outline" size={14} color="#92400E" />
               <Text style={s.warningTxt}>
-                Los datos se guardan localmente. Si desinstales la app los perderás. Exporta el backup regularmente y guárdalo en Google Drive o similar para poder recuperarlos.
+                Si no usas la sincronización con GitHub, los datos solo están en este móvil. Exporta un backup de vez en cuando para no perderlos.
               </Text>
             </View>
             <TouchableOpacity
@@ -268,7 +271,7 @@ export default function SettingsScreen() {
             {[
               { icon: 'mic-outline',           color: '#8B5CF6', bg: '#EDE9FE', txt: 'Whisper API convierte tu voz en texto con alta precisión en español.' },
               { icon: 'sparkles-outline',      color: '#3B82F6', bg: '#DBEAFE', txt: 'GPT extrae calorías y macros de forma inteligente.' },
-              { icon: 'phone-portrait-outline',color: '#10B981', bg: '#D1FAE5', txt: 'Todo se guarda localmente. Sin servidores ni cuentas.' },
+              { icon: 'phone-portrait-outline',color: '#10B981', bg: '#D1FAE5', txt: 'Tus datos se guardan en el móvil y, si quieres, en tu propio repo privado de GitHub.' },
               { icon: 'cash-outline',          color: '#F59E0B', bg: '#FEF3C7', txt: 'Coste estimado: ~0.01€ por registro de voz (varía según modelo).' },
             ].map((item, i) => (
               <View key={i} style={s.aboutRow}>
@@ -297,7 +300,7 @@ export default function SettingsScreen() {
 const s = StyleSheet.create({
   safe:           { flex: 1, backgroundColor: C.bg },
   scroll:         { flex: 1, paddingHorizontal: 16 },
-  title:          { fontSize: 32, fontWeight: '800', color: C.text, paddingTop: 16, marginBottom: 20 },
+  title:          { fontSize: 34, fontWeight: '800', color: C.text, paddingTop: 12, marginBottom: 18, letterSpacing: -0.5 },
   card:           { backgroundColor: C.white, borderRadius: 18, padding: 16, marginBottom: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   cardHeader:     { marginBottom: 12 },
   pill:           { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
